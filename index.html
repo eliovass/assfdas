@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Seguidor Solar Unifranz</title>
+    <meta name="description" content="Sistema inteligente de seguimiento solar doble eje - Proyecto Unifranz 2025"/>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-database.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Roboto+Mono&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary: #00ff9d; /* Verde/Cian para el tema */
+            --secondary: #0099ff; /* Azul para el tema */
+            --temp-color: #ff5722; /* Naranja/Rojo para Temperatura */
+            --humidity-color: #00bcd4; /* Cian para Humedad */
+            --pressure-color: #9c27b0; /* Púrpura para Presión */
+            --accent: #ff2e63;
+            --dark: #0a0e17;
+            --glass: rgba(15, 20, 35, 0.7);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Roboto Mono', monospace;
+            background: #0a0e17;
+            color: #e0f2fe;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        #particles-js { position: fixed; width: 100%; height: 100%; top: 0; left: 0; z-index: 1; }
+        .splash {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: radial-gradient(circle at center, #0f1625, #0a0e17);
+            z-index: 100; transition: opacity 1.2s ease, transform 1.2s ease;
+        }
+
+        .logo-splash {
+            font-family: 'Orbitron', sans-serif; font-size: 6rem; font-weight: 900;
+            background: linear-gradient(90deg, var(--primary), var(--secondary), #00ffff);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            margin-bottom: 2rem; animation: logoPulse 3s infinite;
+        }
+
+        @keyframes logoPulse {
+            0%, 100% { transform: scale(1); filter: drop-shadow(0 0 30px var(--primary)); }
+            50% { transform: scale(1.05); filter: drop-shadow(0 0 60px var(--primary)); }
+        }
+
+        .subtitle-splash { font-size: 1.8rem; margin-bottom: 4rem; opacity: 0.9; letter-spacing: 4px; }
+
+        .btn-start {
+            padding: 1.5rem 4rem; font-size: 1.8rem; font-weight: bold;
+            background: linear-gradient(45deg, var(--primary), var(--secondary));
+            color: #000; border: none; border-radius: 60px; cursor: pointer;
+            box-shadow: 0 0 40px rgba(0,255,157,0.6); transition: all 0.4s;
+            animation: btnPulse 2s infinite;
+        }
+
+        .btn-start:hover { transform: scale(1.1); box-shadow: 0 0 70px rgba(0,255,157,0.9); }
+
+        @keyframes btnPulse {
+            0% { box-shadow: 0 0 40px rgba(0,255,157,0.6); }
+            50% { box-shadow: 0 0 70px rgba(0,255,157,0.9); }
+            100% { box-shadow: 0 0 40px rgba(0,255,157,0.6); }
+        }
+
+        /* PANEL DE CONTROL */
+        .main-content {
+            opacity: 0; transform: translateY(50px);
+            transition: opacity 1.5s ease, transform 1.5s ease;
+            pointer-events: none; z-index: 10; position: relative;
+        }
+
+        .main-content.visible { opacity: 1; transform: translateY(0); pointer-events: all; }
+
+        .control-panel {
+            width: 90%; max-width: 1300px; margin: 4rem auto;
+            background: var(--glass); backdrop-filter: blur(20px);
+            border-radius: 30px; padding: 3rem;
+            border: 2px solid rgba(0,255,157,0.3);
+            box-shadow: 0 20px 80px rgba(0,255,157,0.25);
+        }
+        
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2rem; margin-top: 2rem; }
+        .card { background: rgba(20,30,50,0.6); padding: 2rem; border-radius: 20px; border: 1px solid rgba(0,255,157,0.2); text-align: center; }
+        .card h3 { color: var(--primary); margin-bottom: 1rem; font-size: 1.4rem; }
+        .value { font-size: 2.8rem; font-weight: bold; color: var(--primary); }
+        .roof-status { font-size: 2.2rem; padding: 1rem 2rem; border-radius: 16px; color: white; display: inline-block; }
+        .roof-open { background: var(--primary); color: #000; }
+        
+        .mode-btn { 
+            padding: 1rem 2rem; font-size: 1.2rem; font-weight: bold;
+            border: none; border-radius: 10px; cursor: pointer; margin: 0 0.5rem;
+            background: #1e293b; color: white; transition: all 0.3s;
+        }
+        .mode-btn:hover { background: #334155; }
+        .mode-btn.active {
+            background: linear-gradient(45deg, var(--primary), var(--secondary));
+            box-shadow: 0 0 40px rgba(0,255,157,0.7);
+            color: #000;
+        }
+
+        /* Slider */
+        input[type="range"] {
+            -webkit-appearance: none; width: 80%; height: 16px; border-radius: 10px;
+            background: #1e293b; outline: none; margin: 2rem 0;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 50px; height: 50px; border-radius: 50%;
+            background: var(--primary); cursor: pointer; box-shadow: 0 0 30px var(--primary);
+        }
+
+        /* Estilos para el Indicador de Batería */
+        .battery-container {
+            width: 120px; height: 60px; margin: 20px auto; display: flex; align-items: center; justify-content: center;
+        }
+
+        .battery-shell {
+            width: 100px; height: 50px; border: 4px solid var(--primary); border-radius: 8px; position: relative; overflow: hidden; background: #222;
+        }
+
+        .battery-level {
+            background: linear-gradient(to bottom, #00ff9d, #0099ff);
+            width: 100%; height: 0%; position: absolute; bottom: 0; left: 0; transition: height 0.5s ease-out;
+        }
+
+        .battery-terminal {
+            width: 8px; height: 20px; background: var(--primary); border-radius: 0 4px 4px 0; margin-left: -2px; box-shadow: 2px 0 5px rgba(0,255,157,0.5);
+        }
+        /* Fin de Estilos de Batería */
+        
+        /* Estilos para Charts */
+        canvas {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 10px;
+            padding: 10px;
+        }
+
+        .stats-container {
+            margin-top: 1rem;
+            display: flex;
+            justify-content: space-around;
+            font-size: 0.9rem;
+            opacity: 0.8;
+            color: #ccc;
+        }
+
+        .stat-item strong {
+            display: block;
+            font-size: 1.2rem;
+            margin-top: 0.3rem;
+        }
+        
+        footer {
+            text-align: center; padding: 3rem; background: rgba(10,14,23,0.95);
+            margin-top: 5rem; border-top: 1px solid var(--primary);
+        }
+    </style>
+</head>
+<body>
+    
+    <div id="particles-js"></div>
+    
+    <div class="splash" id="splash">
+        <div class="logo-splash">UNIFRANZ</div>
+        <div class="subtitle-splash">SEGUIDOR SOLAR INTELIGENTE</div>
+        <button class="btn-start" onclick="iniciarSistema()">INICIAR SISTEMA</button>
+    </div>
+    
+    <div class="main-content" id="main-content">
+        
+        <div class="control-panel">
+            <h1 style="text-align:center; color:var(--primary); font-family:'Orbitron'; font-size:3.5rem; margin-bottom:1rem;">
+                Seguidor Solar Unifranz
+            </h1>
+            <p style="text-align:center; font-size:1.4rem; opacity:0.9; margin-bottom:3rem;">
+                Sistema de seguimiento solar de doble eje • Control en tiempo real • Proyecto 2025
+            </p>
+
+            <div class="grid">
+                
+                <div class="card" style="grid-column: span 2;">
+                    <h3>Batería (Estado de Carga)</h3>
+                    <div class="battery-container">
+                        <div class="battery-shell">
+                            <div class="battery-level" id="battery-level" style="height: 0%;"></div>
+                        </div>
+                        <div class="battery-terminal"></div>
+                    </div>
+                    <div class="value" id="porcentaje_soc_graphic" style="margin-top: 1rem;">N/A</div>
+                    <p style="font-size:1.2rem; margin-top:0.5rem;">Voltaje: <span id="voltaje_v_graphic">N/A</span></p>
+                </div>
+
+                <div class="card"><h3>Temp. Exterior</h3><div class="value" id="temp_value">N/A</div></div>
+                <div class="card"><h3>Humedad</h3><div class="value" id="humidity_value">N/A</div></div>
+                <div class="card"><h3>Presión</h3><div class="value" id="pressure_value">N/A</div></div>
+                <div class="card"><h3>Estado Clima</h3><div class="value" id="estado_clima">N/A</div></div>
+                
+                <div class="card" style="grid-column: span 4;">
+                    <h3>Estado del Techo Retráctil</h3>
+                    <div class="roof-status" id="roof-status">N/A</div>
+                </div>
+
+                <div class="card" style="grid-column: span 2;">
+                    <h3>Tendencia de Temperatura (°C)</h3>
+                    <canvas id="tempChart" width="400" height="200"></canvas>
+                    <div class="stats-container">
+                        <div class="stat-item">Avg: <strong id="temp_avg">N/A</strong></div>
+                        <div class="stat-item">Min: <strong id="temp_min">N/A</strong></div>
+                        <div class="stat-item">Max: <strong id="temp_max">N/A</strong></div>
+                    </div>
+                </div>
+
+                <div class="card" style="grid-column: span 2;">
+                    <h3>Tendencia de Humedad (%)</h3>
+                    <canvas id="humidityChart" width="400" height="200"></canvas>
+                    <div class="stats-container">
+                        <div class="stat-item">Avg: <strong id="humidity_avg">N/A</strong></div>
+                        <div class="stat-item">Min: <strong id="humidity_min">N/A</strong></div>
+                        <div class="stat-item">Max: <strong id="humidity_max">N/A</strong></div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="text-align:center; margin:3rem 0;">
+                <button class="mode-btn active" id="auto-btn" onclick="setMode('auto')">MODO AUTOMÁTICO</button>
+                <button class="mode-btn" id="manual-btn" onclick="setMode('manual')">MODO MANUAL</button>
+            </div>
+
+            <div class="manual-control" id="manual-control">
+                <h2 style="color:var(--primary); margin-bottom:1rem;">Control Manual del Ángulo</h2>
+                <div id="angle-display" style="font-size:5rem; font-weight:bold; color:var(--primary);">90°</div>
+                <input type="range" min="0" max="180" value="90" id="angle-slider" oninput="updateAngle(this.value)">
+                <p style="margin-top:1rem; font-size:1.2rem;">0° Este — 90° Cenital — 180° Oeste</p>
+            </div>
+            
+            <button class="mode-btn" style="margin-top: 1rem;" onclick="enviarComandoMedicion()">FORZAR MEDICIÓN DE BATERÍA</button>
+
+            <div style="text-align:center; margin-top:2rem; font-size:1.3rem;">
+                Estado: <strong><span id="current-mode" style="color:var(--primary)">Modo Automático activo</span></strong>
+            </div>
+        </div>
+        
+        <footer>
+            <p>© 2025 Seguidor Solar Unifranz | Universidad Franz Tamayo - El Alto</p>
+            <p>Proyecto de Ingeniería en Electrónica y Telecomunicaciones</p>
+        </footer>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js"></script>
+    <script>
+        particlesJS("particles-js", {
+            particles: {number: { value: 120 }, color: { value: "#00ff9d" }, shape: { type: "circle" }, opacity: { value: 0.6, random: true }, size: { value: 3, random: true }, line_linked: { enable: true, distance: 150, color: "#0099ff", opacity: 0.4 }, move: { enable: true, speed: 2 } },
+            interactivity: { events: { onhover: { enable: true, mode: "repulse" } } },
+            retina_detect: true
+        });
+
+        // --- CONFIGURACIÓN DE FIREBASE ---
+        const FIREBASE_CONFIG = {
+            apiKey: "AIzaSyAII4zKzpv8FiRu4mtO0SPCbdf2bTzQmi4", 
+            authDomain: "esp32firebasetest-8cf49.firebaseapp.com",
+            databaseURL: "https://esp32firebasetest-8cf49-default-rtdb.firebaseio.com/", 
+            projectId: "esp32firebasetest-8cf49",
+            storageBucket: "esp32firebasetest-8cf49.appspot.com",
+            messagingSenderId: "123456789012",
+            appId: "1:123456789012:web:abcdef1234567890abcdef", 
+        };
+
+        firebase.initializeApp(FIREBASE_CONFIG);
+        const db = firebase.database();
+        const refControl = db.ref('control');
+        const refClima = db.ref('clima');
+        const refResultados = db.ref('resultados');
+
+        // Variables de Estado Local
+        let currentMode = 0;
+        let currentAngle = 90;
+
+        // --- Variables para Gráficos y Estadísticas ---
+        const MAX_DATA_POINTS = 10;
+        let tempLabels = [];
+        let tempData = [];
+        let humidityLabels = [];
+        let humidityData = [];
+
+        let tempChart, humidityChart;
+
+        // --- FUNCIONES DE LECTURA (Tiempo Real) ---
+        function setupRealtimeListeners() {
+            initCharts();
+
+            // 1. LECTURA DE DATOS DEL CLIMA
+            refClima.on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    // Actualización de valores instantáneos
+                    document.getElementById('temp_value').textContent = data.temperatura.toFixed(1) + "°C";
+                    document.getElementById('humidity_value').textContent = data.humedad + "%";
+                    document.getElementById('pressure_value').textContent = data.presion + " hPa";
+                    document.getElementById('estado_clima').textContent = data.estado;
+                    
+                    const roof = document.getElementById('roof-status');
+                    if (data.estado && data.estado.includes("Rain")) {
+                        roof.textContent = "CERRADO (LLUVIA)";
+                        roof.classList.remove('roof-open');
+                        roof.style.background = 'var(--accent)';
+                    } else {
+                        roof.textContent = "ABIERTO";
+                        roof.classList.add('roof-open');
+                        roof.style.background = 'var(--primary)';
+                    }
+
+                    const now = new Date();
+                    const time = now.toLocaleTimeString();
+
+                    // Actualizar gráfico de temperatura y estadísticas
+                    updateChart(tempChart, tempLabels, tempData, data.temperatura, time);
+                    updateStats('temp', tempData);
+
+                    // Actualizar gráfico de humedad y estadísticas
+                    updateChart(humidityChart, humidityLabels, humidityData, data.humedad, time);
+                    updateStats('humidity', humidityData);
+                }
+            });
+
+            // 2. LECTURA DE RESULTADOS (Batería)
+            refResultados.on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    updateBatteryGraphic(data.porcentaje_soc);
+                    document.getElementById('porcentaje_soc_graphic').textContent = data.porcentaje_soc + "%";
+                    document.getElementById('voltaje_v_graphic').textContent = data.voltaje_v.toFixed(2) + " V";
+                }
+            });
+
+            // 3. LECTURA DEL MODO DE CONTROL (Para sincronizar la interfaz)
+            refControl.child('modo_seguimiento').on('value', (snapshot) => {
+                currentMode = snapshot.val();
+                syncModeButtons(currentMode);
+            });
+
+            // 4. LECTURA DEL ÁNGULO DEL PANEL (Para sincronizar el slider)
+            refControl.child('angulo_panel').on('value', (snapshot) => {
+                currentAngle = snapshot.val();
+                if (currentMode === 0) {
+                    document.getElementById('angle-slider').value = currentAngle;
+                    document.getElementById('angle-display').textContent = currentAngle + "°";
+                }
+            });
+        }
+
+        // --- FUNCIONES PARA GRÁFICOS (Chart.js) ---
+        function initCharts() {
+            const tempCtx = document.getElementById('tempChart').getContext('2d');
+            tempChart = new Chart(tempCtx, {
+                type: 'line',
+                data: {
+                    labels: tempLabels,
+                    datasets: [{
+                        label: 'Temperatura (°C)',
+                        data: tempData,
+                        borderColor: 'var(--temp-color)', // Color Distintivo: Naranja/Rojo
+                        backgroundColor: 'rgba(255, 87, 34, 0.2)',
+                        fill: true,
+                        tension: 0.4,
+                        pointBackgroundColor: 'var(--temp-color)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { ticks: { color: 'rgba(255, 255, 255, 0.7)' }, grid: { color: 'rgba(255, 255, 255, 0.1)' } },
+                        y: { ticks: { color: 'rgba(255, 255, 255, 0.7)' }, grid: { color: 'rgba(255, 255, 255, 0.1)' } }
+                    },
+                    plugins: { legend: { labels: { color: 'white' } } }
+                }
+            });
+
+            const humidityCtx = document.getElementById('humidityChart').getContext('2d');
+            humidityChart = new Chart(humidityCtx, {
+                type: 'line',
+                data: {
+                    labels: humidityLabels,
+                    datasets: [{
+                        label: 'Humedad (%)',
+                        data: humidityData,
+                        borderColor: 'var(--humidity-color)', // Color Distintivo: Cian
+                        backgroundColor: 'rgba(0, 188, 212, 0.2)',
+                        fill: true,
+                        tension: 0.4,
+                        pointBackgroundColor: 'var(--humidity-color)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { ticks: { color: 'rgba(255, 255, 255, 0.7)' }, grid: { color: 'rgba(255, 255, 255, 0.1)' } },
+                        y: { ticks: { color: 'rgba(255, 255, 255, 0.7)' }, grid: { color: 'rgba(255, 255, 255, 0.1)' } }
+                    },
+                    plugins: { legend: { labels: { color: 'white' } } }
+                }
+            });
+        }
+
+        function updateChart(chart, labels, dataArray, newData, newLabel) {
+            labels.push(newLabel);
+            dataArray.push(newData);
+
+            if (labels.length > MAX_DATA_POINTS) {
+                labels.shift();
+                dataArray.shift();
+            }
+            chart.update();
+        }
+
+        // --- FUNCIÓN PARA ESTADÍSTICAS ---
+        function updateStats(type, dataArray) {
+            if (dataArray.length === 0) return;
+
+            const sum = dataArray.reduce((a, b) => a + b, 0);
+            const avg = sum / dataArray.length;
+            const min = Math.min(...dataArray);
+            const max = Math.max(...dataArray);
+
+            const suffix = (type === 'temp') ? '°C' : '%';
+
+            document.getElementById(`${type}_avg`).textContent = `${avg.toFixed(1)}${suffix}`;
+            document.getElementById(`${type}_min`).textContent = `${min.toFixed(1)}${suffix}`;
+            document.getElementById(`${type}_max`).textContent = `${max.toFixed(1)}${suffix}`;
+        }
+
+        // --- FUNCIÓN PARA INDICADOR DE BATERÍA ---
+        function updateBatteryGraphic(percentage) {
+            const batteryLevel = document.getElementById('battery-level');
+            batteryLevel.style.height = `${percentage}%`;
+
+            // Cambiar color basado en el nivel
+            if (percentage < 20) {
+                batteryLevel.style.background = 'linear-gradient(to bottom, #ff5e5e, #ff2e63)';
+            } else if (percentage < 50) {
+                batteryLevel.style.background = 'linear-gradient(to bottom, #ffdd57, #ffc900)';
+            } else {
+                batteryLevel.style.background = 'linear-gradient(to bottom, #00ff9d, #0099ff)';
+            }
+        }
+
+
+        // --- FUNCIONES DE ESCRITURA (Comandos) ---
+        function setMode(modeName) {
+            const newMode = (modeName === 'auto') ? 1 : 0;
+            refControl.child('modo_seguimiento').set(newMode)
+                .then(() => { console.log(`Modo establecido a: ${modeName}`); })
+                .catch((error) => { console.error("Error al establecer el modo:", error); alert("Error al comunicarse con Firebase. Verifique la conexión."); });
+        }
+
+        function updateAngle(v) {
+            if (currentMode === 0) {
+                document.getElementById('angle-display').textContent = v + "°";
+                refControl.child('angulo_panel').set(parseInt(v))
+                    .then(() => { console.log(`Ángulo enviado: ${v}°`); })
+                    .catch((error) => { console.error("Error al establecer el ángulo:", error); alert("Error al enviar el ángulo. Verifique la conexión."); });
+            } else {
+                alert("El control manual está desactivado. Cambia a MODO MANUAL primero.");
+                document.getElementById('angle-slider').value = currentAngle;
+                document.getElementById('angle-display').textContent = currentAngle + "°";
+            }
+        }
+        
+        function enviarComandoMedicion() {
+            refControl.child('comando_medicion').set(1)
+                .then(() => { alert("Comando de Medición enviado. El ESP32 realizará la rutina."); })
+                .catch((error) => { console.error("Error al enviar el comando de medición:", error); alert("Error al enviar el comando de medición. Verifique la conexión."); });
+        }
+
+        function syncModeButtons(mode) {
+            const autoBtn = document.getElementById('auto-btn');
+            const manualBtn = document.getElementById('manual-btn');
+            const manualCtrl = document.getElementById('manual-control');
+            const currentModeText = document.getElementById('current-mode');
+
+            if (mode === 1) {
+                autoBtn.classList.add('active');
+                manualBtn.classList.remove('active');
+                manualCtrl.style.display = 'none';
+                currentModeText.textContent = "Modo Automático activo (Seguimiento LDR)";
+            } else {
+                manualBtn.classList.add('active');
+                autoBtn.classList.remove('active');
+                manualCtrl.style.display = 'block';
+                currentModeText.textContent = "Modo Manual activo";
+            }
+        }
+
+        // --- LÓGICA DE LA INTERFAZ ---
+        function iniciarSistema() {
+            document.getElementById('splash').style.opacity = '0';
+            document.getElementById('splash').style.transform = 'translateY(-100vh)';
+            setTimeout(() => {
+                document.getElementById('splash').style.display = 'none';
+                document.getElementById('main-content').classList.add('visible');
+                setupRealtimeListeners();
+            }, 1200);
+        }
+    </script>
+</body>
+</html>
